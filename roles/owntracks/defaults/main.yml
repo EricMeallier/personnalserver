@@ -1,0 +1,20 @@
+---
+
+package:
+  version: 3.3.15
+
+
+
+
+# We strongly recommend you sign up for the free reverse geo
+# service at OpenCage. It costs you nothing, and they provide
+# you with an API key you add here.
+#
+
+# opencage_apikey: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+
+
+mosquittodir: '/etc/mosquitto'
+mosquitto_user: "mosquitto"
+mosquitto_group: "mosquitto"

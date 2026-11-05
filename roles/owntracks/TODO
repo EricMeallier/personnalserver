@@ -1,0 +1,31 @@
+
+to allow mosquitto to read certificate + modify hook while renew 
+
+1. 
+bash
+sudo groupadd ssl-cert
+Use code with caution.
+2. Add the target user to that group:bash
+sudo usermod -aG ssl-cert target_username
+Use code with caution.
+3. Grant group read permissions to the Let's Encrypt live and archive directories:bash
+sudo chgrp -R ssl-cert /etc/letsencrypt/live /etc/letsencrypt/archive
+sudo chmod -R g+rx /etc/letsencrypt/live /etc/letsencrypt/archive
+
+
+
+
+update trixie repo:
+
+curl --no-progress-meter https://raw.githubusercontent.com/owntracks/recorder/master/etc/repo-v2.owntracks.org.gpg.key | sudo tee /etc/apt/trusted.gpg.d/owntracks.asc
+
+sudo tee /etc/apt/sources.list.d/owntracks.sources <<EOF
+Types: deb
+URIs: 
+Suites: trixie
+Components: main
+Signed-By: /etc/apt/trusted.gpg.d/owntracks.asc
+EOF
+
+sudo apt update
+sudo apt install ot-recorder

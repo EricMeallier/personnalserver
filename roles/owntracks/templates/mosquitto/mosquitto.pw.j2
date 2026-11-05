@@ -1,0 +1,11 @@
+{# https://nerdoftheherd.com/news/2021/12/30/ansible-mosquitto-password-hash/ #}
+{#
+ # first add password for local 'recorder' user
+ # second add password for a "local reader" user (distinct from 'recorder' to differentiate in logs)
+ # then add all friends with their passwords from their *.pw files
+#}
+{{ owntracks.recorder.username }}:{{ owntracks.recorder.password | mosquitto_passwd }}
+{{ owntracks.localreader.username }}:{{ owntracks.localreader.password | mosquitto_passwd }}
+{% for u in owntracks.friends | list | unique(case_sensitive=false, attribute='username') %}
+{{ u.username }}:{{ u.password | string | mosquitto_passwd }}
+{% endfor %}

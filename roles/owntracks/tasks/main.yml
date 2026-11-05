@@ -1,0 +1,192 @@
+---
+
+- name: Update DNS
+  ansible.builtin.include_role:
+    name: update_infomaniak_dns
+  vars:
+    update_infomaniak_dns_target_extension: '{{ owntracks.domain.suffix }}'
+    update_infomaniak_dns_target_ip: '{{ ansible_default_ipv4.address }}'
+  when: not redmine_unsecured
+
+
+- name: Install owntracks pre requisites
+  ansible.builtin.apt:
+    name:
+      - mosquitto
+      - mosquitto-clients
+      - jo
+    state: present
+
+#    ____   _____   ____    _____   ___   _____   ___    ____      _      _____   _____
+#   / ___| | ____| |  _ \  |_   _| |_ _| |  ___| |_ _|  / ___|    / \    |_   _| | ____|
+#  | |     |  _|   | |_) |   | |    | |  | |_     | |  | |       / _ \     | |   |  _|
+#  | |___  | |___  |  _ <    | |    | |  |  _|    | |  | |___   / ___ \    | |   | |___
+#   \____| |_____| |_| \_\   |_|   |___| |_|     |___|  \____| /_/   \_\   |_|   |_____|
+  
+
+- name: Is certificate already installed ?
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ owntracks.domain.suffix }}.{{ server.domain.sub }}{{ server.domain.main }}/fullchain.pem"
+  register: cert_already_installed
+
+- name: Generate owntracks certificate
+  ansible.builtin.shell: /usr/bin/certbot certonly -d {{ owntracks.domain.suffix }}.{{ server.domain.sub }}{{ server.domain.main }} -m {{ server.domain.contact }} --agree-tos --webroot --no-eff-email --webroot-path /opt/nginx/html --keep-until-expiring --non-interactive
+  when: not redmine_unsecured and not cert_already_installed.stat.exists
+
+- name: Ensure group "ssl-cert" exists
+  ansible.builtin.group:
+    name: ssl-cert
+    state: present
+
+- name: Add the user 'mosquitto' appending the group 'ssl-cert'
+  ansible.builtin.user:
+    name: mosquitto
+    groups: ssl-cert
+    append: yes
+
+- name: Modify rights access to mosquitto for ssl-cert 1/2
+  ansible.builtin.shell: chgrp -R ssl-cert /etc/letsencrypt/live /etc/letsencrypt/archive
+
+- name: Modify rights access to mosquitto for ssl-cert 2/2
+  ansible.builtin.shell: chmod -R g+rx /etc/letsencrypt/live /etc/letsencrypt/archive
+
+#                 _
+#   ___ _   _ ___| |_ ___ _ __ ___
+#  / __| | | / __| __/ _ \ '_ ` _ \
+#  \__ \ |_| \__ \ ||  __/ | | | | |
+#  |___/\__, |___/\__\___|_| |_| |_|
+#       |___/
+
+- name: adding php repository gpg key
+  ansible.builtin.get_url:
+    url: https://raw.githubusercontent.com/owntracks/recorder/master/etc/repo-v2.owntracks.org.gpg.key
+    dest: /etc/apt/trusted.gpg.d/owntracks.asc.gpg
+
+- name: Add owntracks repo with key from URL
+  ansible.builtin.deb822_repository:
+    name: owntracks
+    uris: http://repo.owntracks.org/debian/
+    suites: 'trixie'
+    components: main
+    architectures: amd64
+    signed_by: /etc/apt/trusted.gpg.d/owntracks.asc.gpg
+    trusted: true
+
+- name: "system: create directories"
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: 0755
+  loop:
+    - "{{ owntracks.otdir }}"
+    - "{{ owntracks.userdata }}"
+
+#                                   _ _   _        
+#   _ __ ___   ___  ___  __ _ _   _(_) |_| |_ ___  
+#  | '_ ` _ \ / _ \/ __|/ _` | | | | | __| __/ _ \ 
+#  | | | | | | (_) \__ \ (_| | |_| | | |_| || (_) |
+#  |_| |_| |_|\___/|___/\__, |\__,_|_|\__|\__\___/ 
+#                          |_|                     
+
+- name: "mosquitto: template configuration for OwnTracks"
+  template:
+    src: mosquitto/owntracks.conf.j2
+    dest: "{{ mosquittodir }}/conf.d/owntracks.conf"
+    owner: "{{ mosquitto_user }}"
+    group: "{{ mosquitto_group }}"
+    mode: 0440
+    # validate: "mosquitto --test-config " # FIXME: in 2.1
+  notify: restart_mosquitto
+
+- name: "mosquitto: build mosquitto.pw password file from user passwords"
+  template:
+    src: mosquitto/mosquitto.pw.j2
+    dest: "{{ mosquittodir }}/mosquitto.pw"
+    owner: "{{ mosquitto_user }}"
+    group: "{{ mosquitto_group }}"
+    mode: 0440
+  notify: restart_mosquitto
+
+- name: "mosquitto: template mosquitto.acl"
+  template:
+    src: mosquitto/mosquitto.acl.j2
+    dest: "{{ mosquittodir }}/mosquitto.acl"
+    owner: "{{ mosquitto_user }}"
+    group: "{{ mosquitto_group }}"
+    mode: 0440
+    # validate: "mosquitto --test-config " # FIXME: in 2.1
+  notify: restart_mosquitto
+
+- name: Ouverture firewall entrant (tcp)
+  community.general.ufw:
+    rule: 'allow'
+    proto: 'tcp'
+    port: '8883'
+
+
+
+#         _                                   _
+#    ___ | |_      _ __ ___  ___ ___  _ __ __| | ___ _ __
+#   / _ \| __|____| '__/ _ \/ __/ _ \| '__/ _` |/ _ \ '__|
+#  | (_) | ||_____| | |  __/ (_| (_) | | | (_| |  __/ |
+#   \___/ \__|    |_|  \___|\___\___/|_|  \__,_|\___|_|
+#
+
+- name: "ot-recorder: install package"
+  apt:
+    name: "ot-recorder"
+    state: latest
+  notify: restart_recorder
+
+- name: "ot-recorder: template ot-recorder defaults file"
+  template:
+    src: recorder/ot-recorder.default.j2
+    dest: "/etc/default/ot-recorder"
+  notify: restart_recorder
+
+- name: "ot-recorder: check whether we need initialization"
+  stat:
+    path: "/var/spool/owntracks/recorder/store/ghash/data.mdb"
+  register: mdb
+
+- name: "ot-recorder: initialize backend (nondestructive)"
+  command:
+    argv:
+        - /usr/sbin/ot-recorder
+        - --initialize
+  when: not mdb.stat.exists
+
+- name: "ot-recorder: add/delete keys for users which have them"
+  shell:
+    cmd: >
+        printf "{{ item.username | lower }}-{{ item.devicename | lower }} {{ item.secret|default('DELETE') }}"
+        | ocat --load=keys
+  loop: "{{ owntracks.friends }}"
+  loop_control:
+      label: "{{ item.username|lower }}-{{ item.devicename|lower }}"
+  tags: web, pw
+
+- name: "ot-recorder: launch service"
+  service:
+      name: ot-recorder
+      enabled: true
+      state: started
+
+
+
+
+
+
+
+
+# finish installation with ssl termination
+- name: Copy full nginx ssl configuration file
+  ansible.builtin.template:
+    src: owntracks.conf
+    dest: /opt/nginx/conf/server/owntracks.conf
+
+
+- name: Nginx service restart with full configuration
+  ansible.builtin.systemd:
+    name: 'nginx'
+    state: restarted
