@@ -1,3 +1,5 @@
+# download from https://www.pcloud.com/release-notes/linux
+
 sudo rm -f /opt/pCloud.AppImage
 
 sudo mv Downloads/pCloud.AppImage /opt/pCloud.AppImage
