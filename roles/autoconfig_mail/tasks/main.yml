@@ -16,7 +16,7 @@
     state: 'directory'
     owner: 'nobody'
     group: 'nogroup'
-    mode: '0644'
+    mode: '0744'
 
 - name: Configuration mail servers
   ansible.builtin.template:
