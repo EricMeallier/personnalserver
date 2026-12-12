@@ -37,3 +37,12 @@ fileinto "OffresEmploi";
 elsif address :contains ["From"] "glassdoor.com" {
 fileinto "OffresEmploi";
 }
+
+
+if address :is ["From"] "contact@lapresselibre.info" {
+fileinto "ALire";
+}
+elsif address :is ["From"] "contact@blast-info.fr" {
+fileinto "ALire";
+}
+
